@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>らくがきリレー</title>
+<style>
+  :root {
+    --bg: #fff8ec; --ink: #2b2a33; --sub: #77727f; --card: #ffffff;
+    --main: #ff6b4a; --main-d: #e2532f; --accent: #3bb6a8; --line: #2b2a33;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; }
+  body { min-height: 100vh; background-image: radial-gradient(#f0e3cc 1.2px, transparent 1.2px); background-size: 22px 22px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+  .logo { text-align: center; margin: 18px 0 10px; }
+  .logo h1 { margin: 0; font-size: 34px; letter-spacing: 2px; transform: rotate(-2deg); display: inline-block;
+    background: var(--main); color: #fff; padding: 6px 18px; border: 3px solid var(--line); border-radius: 14px;
+    box-shadow: 4px 4px 0 var(--line); }
+  .logo p { margin: 12px 0 0; color: var(--sub); font-size: 14px; }
+  .card { background: var(--card); border: 3px solid var(--line); border-radius: 16px; padding: 18px;
+    box-shadow: 4px 4px 0 var(--line); margin-top: 16px; }
+  h2 { margin: 0 0 12px; font-size: 20px; }
+  input[type=text] { width: 100%; font-size: 18px; padding: 12px 14px; border: 3px solid var(--line);
+    border-radius: 12px; outline: none; font-family: inherit; }
+  input[type=text]:focus { border-color: var(--accent); }
+  button { font-family: inherit; cursor: pointer; }
+  .btn { display: block; width: 100%; margin-top: 12px; font-size: 18px; font-weight: bold; padding: 13px;
+    color: #fff; background: var(--main); border: 3px solid var(--line); border-radius: 12px;
+    box-shadow: 3px 3px 0 var(--line); transition: transform .05s; }
+  .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line); }
+  .btn.sub { background: #fff; color: var(--ink); }
+  .btn.green { background: var(--accent); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .err { color: #d6342a; font-size: 14px; margin-top: 8px; min-height: 1em; }
+  .players { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .players li { border: 2px solid var(--line); border-radius: 999px; padding: 5px 12px; background: #fff; font-size: 15px; }
+  .players li.me { background: #ffe3a8; }
+  .players li.off { opacity: .4; }
+  .players li.done { background: #c9f0e9; }
+  .note { color: var(--sub); font-size: 13px; margin-top: 10px; line-height: 1.6; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .round { font-size: 14px; color: var(--sub); }
+  .timer { font-size: 22px; font-weight: bold; min-width: 64px; text-align: center; border: 3px solid var(--line);
+    border-radius: 12px; padding: 2px 8px; background: #fff; }
+  .timer.hurry { background: #ffd4cc; color: #c62f1f; }
+  .instr { font-size: 19px; font-weight: bold; margin: 12px 0 8px; }
+  .prompt-text { font-size: 24px; font-weight: bold; text-align: center; padding: 14px; background: #fff3d6;
+    border: 3px dashed var(--line); border-radius: 12px; word-break: break-all; }
+  .canvas-box { position: relative; border: 3px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+  canvas { display: block; width: 100%; height: auto; touch-action: none; }
+  img.drawing { display: block; width: 100%; border: 3px solid var(--line); border-radius: 12px; background: #fff; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+  .sw { width: 32px; height: 32px; border-radius: 50%; border: 3px solid #fff; outline: 2px solid var(--line); }
+  .sw.sel { border-color: var(--ink); transform: scale(1.12); }
+  .tool { border: 2px solid var(--line); background: #fff; border-radius: 10px; padding: 6px 10px; font-size: 14px; }
+  .tool.sel { background: var(--ink); color: #fff; }
+  .sep { width: 1px; height: 28px; background: #ccc; margin: 0 2px; }
+  .wait { text-align: center; padding: 26px 10px; }
+  .wait .big { font-size: 40px; }
+  .feed { display: flex; flex-direction: column; gap: 14px; }
+  .entry { animation: pop .35s ease; }
+  .entry .who { font-size: 13px; color: var(--sub); margin-bottom: 4px; }
+  .entry .bubble { font-size: 20px; font-weight: bold; padding: 12px 14px; background: #fff3d6;
+    border: 3px solid var(--line); border-radius: 14px; word-break: break-all; }
+  .entry .blank { padding: 40px; text-align: center; color: var(--sub); border: 3px dashed #bbb; border-radius: 12px; }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo"><h1>らくがきリレー</h1><p>書いて、描いて、当てて。どこまで伝わる？</p></div>
+
+  <!-- 参加画面 -->
+  <section id="v-join" class="card hidden">
+    <h2>名前を入れて参加</h2>
+    <input id="name" type="text" maxlength="12" placeholder="ニックネーム（12文字まで）" autocomplete="off">
+    <button id="joinBtn" class="btn">参加する</button>
+    <div id="joinErr" class="err"></div>
+    <div class="note">遊び方：①みんなでお題を書く → ②回ってきたお題を絵にする → ③回ってきた絵が何か答える → …を繰り返して、最後にどう変わったかをみんなで見ます。</div>
+  </section>
+
+  <!-- ロビー -->
+  <section id="v-lobby" class="card hidden">
+    <h2>待合室 <span id="count" class="round"></span></h2>
+    <ul id="lobbyPlayers" class="players"></ul>
+    <button id="startBtn" class="btn green hidden">ゲームをはじめる</button>
+    <div id="hostWait" class="note hidden">ホストがスタートするのを待っています…</div>
+    <div id="lobbyErr" class="err"></div>
+    <div class="note">4〜8人がいちばん盛り上がります。このページのリンクを送れば、友だちも参加できます。</div>
+    <button id="leaveBtn" class="btn sub">ぬける</button>
+  </section>
+
+  <!-- プレイ -->
+  <section id="v-play" class="card hidden">
+    <div class="topbar">
+      <div class="round" id="roundLabel"></div>
+      <div class="timer" id="timer">--</div>
+    </div>
+
+    <div id="task">
+      <div class="instr" id="instr"></div>
+      <div id="prevBox" style="margin-bottom:12px"></div>
+
+      <div id="textTask" class="hidden">
+        <input id="textInput" type="text" maxlength="60" autocomplete="off">
+      </div>
+
+      <div id="drawTask" class="hidden">
+        <div class="canvas-box"><canvas id="cv" width="800" height="600"></canvas></div>
+        <div class="tools" id="colors"></div>
+        <div class="tools">
+          <button class="tool" data-size="4">細</button>
+          <button class="tool sel" data-size="10">中</button>
+          <button class="tool" data-size="24">太</button>
+          <span class="sep"></span>
+          <button class="tool" id="eraser">消しゴム</button>
+          <button class="tool" id="undo">↶ 戻す</button>
+          <button class="tool" id="clear">全部消す</button>
+        </div>
+      </div>
+
+      <button id="submitBtn" class="btn">できた！</button>
+      <div id="playErr" class="err"></div>
+    </div>
+
+    <div id="waitBox" class="wait hidden">
+      <div class="big">✏️</div>
+      <p>送信しました！ほかの人を待っています…</p>
+    </div>
+    <ul id="playPlayers" class="players" style="margin-top:10px"></ul>
+  </section>
+
+  <!-- 結果 -->
+  <section id="v-results" class="card hidden">
+    <div class="topbar">
+      <h2 id="resTitle" style="margin:0"></h2>
+      <div class="round" id="resCount"></div>
+    </div>
+    <div id="feed" class="feed" style="margin-top:14px"></div>
+    <button id="nextBtn" class="btn green hidden">つぎへ</button>
+    <button id="againBtn" class="btn hidden">もう一回あそぶ</button>
+    <div id="resWait" class="note hidden" style="text-align:center">ホストが進めるのを待っています…</div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const views = ['join', 'lobby', 'play', 'results'];
+  const show = (v) => views.forEach((n) => $('v-' + n).classList.toggle('hidden', n !== v));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  let myId = null;
+  try { myId = localStorage.getItem('rr_id'); } catch (e) {}
+  let es = null, st = null, offset = 0, roundKey = null, sending = false, timerIv = null, lastResKey = null;
+
+  async function api(action, data) {
+    const r = await fetch('/api/' + action, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ id: myId }, data || {})),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'エラーが起きました');
+    return j;
+  }
+
+  function saveId(id) { myId = id; try { id ? localStorage.setItem('rr_id', id) : localStorage.removeItem('rr_id'); } catch (e) {} }
+
+  function connect() {
+    if (es) es.close();
+    es = new EventSource('/events?id=' + encodeURIComponent(myId));
+    es.addEventListener('state', (e) => render(JSON.parse(e.data)));
+    es.addEventListener('progress', (e) => { if (st) { st.players = JSON.parse(e.data).players; renderPlayers(); } });
+    es.onerror = async () => {
+      // サーバー再起動などでIDが無効になったら参加画面へ
+      try { const r = await fetch('/events?id=' + encodeURIComponent(myId), { method: 'HEAD' }); if (r.status === 404) { es.close(); saveId(null); show('join'); } } catch (e) {}
+    };
+  }
+
+  // ---------- 参加 ----------
+  try { $('name').value = localStorage.getItem('rr_name') || ''; } catch (e) {}
+  $('joinBtn').onclick = async () => {
+    $('joinErr').textContent = '';
+    const name = $('name').value.trim();
+    try {
+      const j = await api('join', { name, id: null });
+      saveId(j.id);
+      try { localStorage.setItem('rr_name', name); } catch (e) {}
+      connect();
+    } catch (e) { $('joinErr').textContent = e.message; }
+  };
+  $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinBtn').click(); });
+  $('startBtn').onclick = async () => { $('lobbyErr').textContent = ''; try { await api('start'); } catch (e) { $('lobbyErr').textContent = e.message; } };
+  $('leaveBtn').onclick = async () => { try { await api('leave'); } catch (e) {} if (es) es.close(); saveId(null); show('join'); };
+  $('nextBtn').onclick = () => api('next').catch(() => {});
+  $('againBtn').onclick = () => api('restart').catch(() => {});
+
+  // ---------- 描画 ----------
+  function renderPlayers() {
+    const make = (el, showDone) => {
+      el.innerHTML = st.players.filter((p) => p.inGame).map((p) => {
+        const cls = [p.name === st.me.name ? 'me' : '', !p.connected ? 'off' : '', showDone && p.done ? 'done' : ''].join(' ');
+        return `<li class="${cls}">${p.host ? '👑 ' : ''}${esc(p.name)}${showDone && p.done ? ' ✓' : ''}</li>`;
+      }).join('');
+    };
+    make($('lobbyPlayers'), false);
+    make($('playPlayers'), true);
+    $('count').textContent = `（${st.players.length}人）`;
+  }
+
+  function render(s) {
+    st = s;
+    offset = s.serverNow - Date.now();
+    renderPlayers();
+    if (s.phase === 'lobby') {
+      show('lobby');
+      roundKey = null; lastResKey = null;
+      $('startBtn').classList.toggle('hidden', !s.me.isHost);
+      $('hostWait').classList.toggle('hidden', s.me.isHost);
+    } else if (s.phase === 'play') {
+      show('play');
+      renderPlay(s.play);
+    } else if (s.phase === 'results') {
+      show('results');
+      renderResults(s.results, s.me.isHost);
+    }
+  }
+
+  function renderPlay(p) {
+    const labels = { write: 'お題を書こう', draw: 'お絵かきタイム', guess: 'なんの絵？' };
+    $('roundLabel').textContent = `ラウンド ${p.round + 1} / ${p.total}　${labels[p.type]}`;
+    const key = p.round + ':' + p.type;
+    const isNew = key !== roundKey;
+    if (isNew) {
+      roundKey = key; sending = false;
+      $('playErr').textContent = '';
+      $('textInput').value = '';
+      if (p.type === 'write') {
+        $('instr').textContent = 'みんなに描いてほしいお題を書いてね';
+        $('textInput').placeholder = '例：空を飛ぶペンギン';
+        $('prevBox').innerHTML = '';
+      } else if (p.type === 'draw') {
+        $('instr').textContent = 'このお題を絵にしてね（文字は書かないで！）';
+        $('prevBox').innerHTML = `<div class="prompt-text">${esc(p.prev ? p.prev.content : '')}</div>`;
+        clearCanvas(); history.length = 0;
+      } else {
+        $('instr').textContent = 'この絵、なんだと思う？';
+        $('textInput').placeholder = '答えを入力';
+        $('prevBox').innerHTML = p.prev && p.prev.content
+          ? `<img class="drawing" src="${p.prev.content}" alt="">`
+          : '<div class="entry"><div class="blank">（白紙でした…想像で答えて！）</div></div>';
+      }
+      $('textTask').classList.toggle('hidden', p.type === 'draw');
+      $('drawTask').classList.toggle('hidden', p.type !== 'draw');
+    }
+    const waiting = p.submitted || !p.participating;
+    $('task').classList.toggle('hidden', waiting);
+    $('waitBox').classList.toggle('hidden', !waiting);
+    if (isNew && !waiting && p.type !== 'draw') setTimeout(() => $('textInput').focus(), 50);
+    startTimer(p.deadline);
+    if (p.timeUp && !p.submitted && p.participating) submit(true);
+  }
+
+  function startTimer(deadline) {
+    clearInterval(timerIv);
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((deadline - (Date.now() + offset)) / 1000));
+      $('timer').textContent = left;
+      $('timer').classList.toggle('hurry', left <= 10);
+    };
+    tick(); timerIv = setInterval(tick, 250);
+  }
+
+  async function submit(auto) {
+    if (sending || !st || st.phase !== 'play') return;
+    const p = st.play;
+    let content;
+    if (p.type === 'draw') content = cv.toDataURL('image/png');
+    else content = $('textInput').value.trim();
+    if (!auto && !content) { $('playErr').textContent = '何か書いてね！'; return; }
+    sending = true;
+    try { await api('submit', { content, round: p.round }); }
+    catch (e) { sending = false; $('playErr').textContent = e.message; }
+  }
+  $('submitBtn').onclick = () => submit(false);
+  $('textInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) submit(false); });
+
+  function renderResults(r, isHost) {
+    const key = r.chainIndex + ':' + r.entries.length;
+    if (key !== lastResKey) {
+      const sameChain = lastResKey && lastResKey.split(':')[0] === String(r.chainIndex);
+      lastResKey = key;
+      $('resTitle').textContent = `${r.owner} さんのお題`;
+      $('resCount').textContent = `${r.chainIndex + 1} / ${r.chainCount}`;
+      const html = r.entries.map((en, i) => {
+        let body;
+        if (en.type === 'draw') body = en.content ? `<img class="drawing" src="${en.content}" alt="">` : '<div class="blank">（白紙）</div>';
+        else body = `<div class="bubble">${esc(en.content)}</div>`;
+        const verb = i === 0 ? 'のお題' : (en.type === 'draw' ? 'が描いた' : 'の答え');
+        return `<div class="entry"><div class="who">${esc(en.by)} ${verb}</div>${body}</div>`;
+      });
+      if (sameChain) {
+        $('feed').insertAdjacentHTML('beforeend', html[html.length - 1]);
+        $('feed').lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        $('feed').innerHTML = html.join('');
+        window.scrollTo({ top: 0 });
+      }
+    }
+    $('nextBtn').classList.toggle('hidden', !isHost || r.allDone);
+    $('nextBtn').textContent = r.chainDone ? 'つぎの人のリレーへ' : 'つぎへ';
+    $('againBtn').classList.toggle('hidden', !isHost || !r.allDone);
+    $('resWait').classList.toggle('hidden', isHost);
+  }
+
+  // ---------- キャンバス ----------
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const COLORS = ['#2b2a33', '#7a7a7a', '#ffffff', '#e53935', '#ff8a1f', '#ffd400', '#3fbf4f', '#1e88e5', '#6a3fd1', '#ff6fb1', '#8d5a3b', '#9fe3ff'];
+  let color = COLORS[0], size = 10, erasing = false, drawing = false, last = null;
+  const history = [];
+
+  function clearCanvas() { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  clearCanvas();
+
+  $('colors').innerHTML = COLORS.map((c, i) => `<button class="sw${i === 0 ? ' sel' : ''}" data-c="${c}" style="background:${c}" aria-label="色"></button>`).join('');
+  $('colors').onclick = (e) => {
+    const b = e.target.closest('.sw'); if (!b) return;
+    color = b.dataset.c; erasing = false; $('eraser').classList.remove('sel');
+    document.querySelectorAll('.sw').forEach((x) => x.classList.toggle('sel', x === b));
+  };
+  document.querySelectorAll('[data-size]').forEach((b) => b.onclick = () => {
+    size = Number(b.dataset.size);
+    document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('sel', x === b));
+  });
+  $('eraser').onclick = () => { erasing = !erasing; $('eraser').classList.toggle('sel', erasing); };
+  $('undo').onclick = () => { if (history.length) ctx.putImageData(history.pop(), 0, 0); };
+  $('clear').onclick = () => { pushHistory(); clearCanvas(); };
+
+  function pushHistory() { history.push(ctx.getImageData(0, 0, cv.width, cv.height)); if (history.length > 25) history.shift(); }
+  function pos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
+  function stroke(a, b) {
+    ctx.strokeStyle = erasing ? '#fff' : color; ctx.lineWidth = erasing ? size * 2 : size;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  cv.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); cv.setPointerCapture(e.pointerId);
+    pushHistory(); drawing = true; last = pos(e); stroke(last, { x: last.x + 0.01, y: last.y });
+  });
+  cv.addEventListener('pointermove', (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); stroke(last, p); last = p; });
+  const end = () => { drawing = false; last = null; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+
+  // ---------- 起動 ----------
+  if (myId) {
+    connect();
+    // 最初の state が来なければ参加画面
+    setTimeout(() => { if (!st) { if (es) es.close(); saveId(null); show('join'); } }, 3000);
+  } else show('join');
+})();
+</script>
+</body>
+</html>

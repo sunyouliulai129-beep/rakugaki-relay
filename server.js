@@ -1,12 +1,37 @@
 // らくがきリレー - ローカルWi-Fiで遊ぶお絵かき伝言ゲーム
 // 使い方: node server.js  （Node.js 18以上・追加インストール不要）
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 3000;
+// ゲーム終了後、結果（絵とことば）をひみつきちチャットに自動投稿する設定
+const CHAT_HOOK_URL = process.env.CHAT_HOOK_URL || 'https://himitsu-chat.onrender.com/api/hook';
+const HOOK_SECRET = process.env.HOOK_SECRET || '';
+
+function sendResultsToChat(chains) {
+  if (!HOOK_SECRET) return; // 合言葉が未設定なら送らない
+  let url;
+  try { url = new URL(CHAT_HOOK_URL); } catch (e) { return; }
+  const albums = chains.map((chain) => chain.map((e) => ({
+    type: e && e.type === 'draw' ? 'draw' : 'text',
+    by: e ? e.by : '？',
+    content: e ? e.content : '',
+  })));
+  const payload = Buffer.from(JSON.stringify({ secret: HOOK_SECRET, title: 'らくがきリレー', albums }));
+  const lib = url.protocol === 'http:' ? http : https;
+  const reqy = lib.request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length },
+    timeout: 20000,
+  }, (r) => { r.on('data', () => {}); r.on('end', () => { if (r.statusCode !== 200) console.log('chat hook status', r.statusCode); }); });
+  reqy.on('error', (e) => console.log('chat hook error', e.message));
+  reqy.on('timeout', () => reqy.destroy());
+  reqy.end(payload);
+}
 const TIMES = { write: 45, draw: 100, guess: 45 }; // 各ラウンドの秒数
 const GRACE_MS = 3000;
 const MAX_TEXT = 60;
@@ -155,6 +180,7 @@ function finishRound() {
     phase = 'results';
     game.rChain = 0;
     game.rStep = 0;
+    try { sendResultsToChat(game.chains); } catch (e) {}
     broadcastState();
   } else {
     startRound();

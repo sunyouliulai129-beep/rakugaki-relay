@@ -49,7 +49,8 @@
   .prompt-text { font-size: 24px; font-weight: bold; text-align: center; padding: 14px; background: #fff3d6;
     border: 3px dashed var(--line); border-radius: 12px; word-break: break-all; }
   .canvas-box { position: relative; border: 3px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
-  canvas { display: block; width: 100%; height: auto; touch-action: none; }
+  canvas { display: block; width: 100%; height: auto; touch-action: none; transform-origin: 0 0; will-change: transform; }
+  canvas.hand { cursor: grab; }
   img.drawing { display: block; width: 100%; border: 3px solid var(--line); border-radius: 12px; background: #fff; }
   .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
   .sw { width: 32px; height: 32px; border-radius: 50%; border: 3px solid #fff; outline: 2px solid var(--line); }
@@ -116,9 +117,20 @@
           <button class="tool sel" data-size="10">中</button>
           <button class="tool" data-size="24">太</button>
           <span class="sep"></span>
+          <button class="tool sel" data-alpha="1">濃い</button>
+          <button class="tool" data-alpha="0.6">ふつう</button>
+          <button class="tool" data-alpha="0.3">うすい</button>
+        </div>
+        <div class="tools">
+          <button class="tool" id="fill">🪣 塗りつぶし</button>
           <button class="tool" id="eraser">消しゴム</button>
           <button class="tool" id="undo">↶ 戻す</button>
           <button class="tool" id="clear">全部消す</button>
+          <span class="sep"></span>
+          <button class="tool" id="zoomOut">🔍−</button>
+          <span class="tool" id="zoomLvl" style="pointer-events:none">100%</span>
+          <button class="tool" id="zoomIn">🔍＋</button>
+          <button class="tool" id="hand">✋ 移動</button>
         </div>
       </div>
 
@@ -246,6 +258,7 @@
         $('instr').textContent = 'このお題を絵にしてね（文字は書かないで！）';
         $('prevBox').innerHTML = `<div class="prompt-text">${esc(p.prev ? p.prev.content : '')}</div>`;
         clearCanvas(); history.length = 0;
+        zoom = 1; panX = 0; panY = 0; applyView(); setMode('pen');
       } else {
         $('instr').textContent = 'この絵、なんだと思う？';
         $('textInput').placeholder = '答えを入力';
@@ -317,41 +330,128 @@
   }
 
   // ---------- キャンバス ----------
-  const cv = $('cv'), ctx = cv.getContext('2d');
+  const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
   const COLORS = ['#2b2a33', '#7a7a7a', '#ffffff', '#e53935', '#ff8a1f', '#ffd400', '#3fbf4f', '#1e88e5', '#6a3fd1', '#ff6fb1', '#8d5a3b', '#9fe3ff'];
-  let color = COLORS[0], size = 10, erasing = false, drawing = false, last = null;
+  let color = COLORS[0], size = 10, alpha = 1, mode = 'pen', drawing = false, last = null;
   const history = [];
+
+  // 薄いペン用のオフスクリーン（1ストロークを均一な濃さで合成する）
+  const sc = document.createElement('canvas'); sc.width = cv.width; sc.height = cv.height;
+  const sctx = sc.getContext('2d');
+  let snapshot = null;
+
+  // ズーム・移動
+  let zoom = 1, panX = 0, panY = 0, panning = false, panLast = null;
+  function applyView() {
+    cv.style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`;
+    $('zoomLvl').textContent = Math.round(zoom * 100) + '%';
+  }
+  function clampPan() {
+    const box = cv.parentElement; const bw = box.clientWidth, bh = box.clientHeight;
+    panX = Math.min(0, Math.max(bw - bw * zoom, panX));
+    panY = Math.min(0, Math.max(bh - bh * zoom, panY));
+  }
+  function setZoom(z) {
+    const box = cv.parentElement; const bw = box.clientWidth, bh = box.clientHeight;
+    const cx = bw / 2, cy = bh / 2; // 画面中央を基準に拡大
+    const k = z / zoom;
+    panX = cx - (cx - panX) * k; panY = cy - (cy - panY) * k;
+    zoom = z; clampPan(); applyView();
+  }
+  $('zoomIn').onclick = () => setZoom(Math.min(5, Math.round((zoom + 0.5) * 10) / 10));
+  $('zoomOut').onclick = () => { const z = Math.max(1, Math.round((zoom - 0.5) * 10) / 10); if (z === 1) { panX = panY = 0; } setZoom(z); };
+  $('hand').onclick = () => setMode(mode === 'pan' ? 'pen' : 'pan');
 
   function clearCanvas() { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); }
   clearCanvas();
 
+  function setMode(m) {
+    mode = m;
+    $('eraser').classList.toggle('sel', m === 'eraser');
+    $('fill').classList.toggle('sel', m === 'fill');
+    $('hand').classList.toggle('sel', m === 'pan');
+    cv.classList.toggle('hand', m === 'pan');
+  }
+
   $('colors').innerHTML = COLORS.map((c, i) => `<button class="sw${i === 0 ? ' sel' : ''}" data-c="${c}" style="background:${c}" aria-label="色"></button>`).join('');
   $('colors').onclick = (e) => {
     const b = e.target.closest('.sw'); if (!b) return;
-    color = b.dataset.c; erasing = false; $('eraser').classList.remove('sel');
+    color = b.dataset.c; setMode('pen');
     document.querySelectorAll('.sw').forEach((x) => x.classList.toggle('sel', x === b));
   };
   document.querySelectorAll('[data-size]').forEach((b) => b.onclick = () => {
     size = Number(b.dataset.size);
     document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('sel', x === b));
   });
-  $('eraser').onclick = () => { erasing = !erasing; $('eraser').classList.toggle('sel', erasing); };
+  document.querySelectorAll('[data-alpha]').forEach((b) => b.onclick = () => {
+    alpha = Number(b.dataset.alpha);
+    document.querySelectorAll('[data-alpha]').forEach((x) => x.classList.toggle('sel', x === b));
+  });
+  $('fill').onclick = () => setMode(mode === 'fill' ? 'pen' : 'fill');
+  $('eraser').onclick = () => setMode(mode === 'eraser' ? 'pen' : 'eraser');
   $('undo').onclick = () => { if (history.length) ctx.putImageData(history.pop(), 0, 0); };
   $('clear').onclick = () => { pushHistory(); clearCanvas(); };
 
   function pushHistory() { history.push(ctx.getImageData(0, 0, cv.width, cv.height)); if (history.length > 25) history.shift(); }
   function pos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
+
   function stroke(a, b) {
-    ctx.strokeStyle = erasing ? '#fff' : color; ctx.lineWidth = erasing ? size * 2 : size;
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    if (mode === 'eraser' || alpha >= 1) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = mode === 'eraser' ? '#fff' : color;
+      ctx.lineWidth = mode === 'eraser' ? size * 2 : size;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    } else {
+      // 薄いペン: ストロークをオフスクリーンに貯めて、毎回 snapshot の上に alpha で重ねる
+      sctx.strokeStyle = color; sctx.lineWidth = size; sctx.lineCap = 'round'; sctx.lineJoin = 'round';
+      sctx.beginPath(); sctx.moveTo(a.x, a.y); sctx.lineTo(b.x, b.y); sctx.stroke();
+      ctx.putImageData(snapshot, 0, 0);
+      ctx.globalAlpha = alpha; ctx.drawImage(sc, 0, 0); ctx.globalAlpha = 1;
+    }
   }
+
+  function floodFill(sx, sy) {
+    sx = Math.floor(sx); sy = Math.floor(sy);
+    if (sx < 0 || sy < 0 || sx >= cv.width || sy >= cv.height) return;
+    const img = ctx.getImageData(0, 0, cv.width, cv.height), d = img.data, W = cv.width, H = cv.height;
+    const idx = (x, y) => (y * W + x) * 4;
+    const s = idx(sx, sy);
+    const tr = d[s], tg = d[s + 1], tb = d[s + 2], ta = d[s + 3];
+    // 塗る色
+    const hex = color.replace('#', ''); const nr = parseInt(hex.slice(0, 2), 16), ng = parseInt(hex.slice(2, 4), 16), nb = parseInt(hex.slice(4, 6), 16);
+    if (Math.abs(tr - nr) + Math.abs(tg - ng) + Math.abs(tb - nb) < 10 && ta === 255) return;
+    const tol = 48;
+    const match = (i) => Math.abs(d[i] - tr) + Math.abs(d[i + 1] - tg) + Math.abs(d[i + 2] - tb) + Math.abs(d[i + 3] - ta) <= tol;
+    const stack = [[sx, sy]];
+    while (stack.length) {
+      const [x0, y0] = stack.pop();
+      let x = x0; while (x >= 0 && match(idx(x, y0))) x--; x++;
+      let up = false, down = false;
+      while (x < W && match(idx(x, y0))) {
+        const i = idx(x, y0); d[i] = nr; d[i + 1] = ng; d[i + 2] = nb; d[i + 3] = 255;
+        if (y0 > 0 && match(idx(x, y0 - 1))) { if (!up) { stack.push([x, y0 - 1]); up = true; } } else up = false;
+        if (y0 < H - 1 && match(idx(x, y0 + 1))) { if (!down) { stack.push([x, y0 + 1]); down = true; } } else down = false;
+        x++;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
   cv.addEventListener('pointerdown', (e) => {
     e.preventDefault(); cv.setPointerCapture(e.pointerId);
-    pushHistory(); drawing = true; last = pos(e); stroke(last, { x: last.x + 0.01, y: last.y });
+    if (mode === 'pan') { panning = true; panLast = { x: e.clientX, y: e.clientY }; return; }
+    if (mode === 'fill') { pushHistory(); floodFill(pos(e).x, pos(e).y); return; }
+    pushHistory();
+    drawing = true; last = pos(e);
+    if (mode !== 'eraser' && alpha < 1) { sctx.clearRect(0, 0, sc.width, sc.height); snapshot = ctx.getImageData(0, 0, cv.width, cv.height); }
+    stroke(last, { x: last.x + 0.01, y: last.y });
   });
-  cv.addEventListener('pointermove', (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); stroke(last, p); last = p; });
-  const end = () => { drawing = false; last = null; };
+  cv.addEventListener('pointermove', (e) => {
+    if (panning) { e.preventDefault(); panX += e.clientX - panLast.x; panY += e.clientY - panLast.y; panLast = { x: e.clientX, y: e.clientY }; clampPan(); applyView(); return; }
+    if (!drawing) return; e.preventDefault(); const p = pos(e); stroke(last, p); last = p;
+  });
+  const end = () => { drawing = false; panning = false; last = null; snapshot = null; };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
 
   // ---------- 起動 ----------
